@@ -13,6 +13,32 @@ use Illuminate\Support\Str;
 
 class ParticipantController extends Controller
 {
+    private function calculateDistance(
+        float $lat1,
+        float $lon1,
+        float $lat2,
+        float $lon2
+    ): float {
+        $earthRadius = 6371000; // Meter
+
+        $lat1 = deg2rad($lat1);
+        $lat2 = deg2rad($lat2);
+
+        $deltaLat = deg2rad($lat2 - $lat1);
+        $deltaLon = deg2rad($lon2 - $lon1);
+
+        $a = sin($deltaLat / 2) ** 2
+            + cos($lat1)
+            * cos($lat2)
+            * sin($deltaLon / 2) ** 2;
+
+        $c = 2 * atan2(
+            sqrt($a),
+            sqrt(1 - $a)
+        );
+
+        return $earthRadius * $c;
+    }
     // CREATE: User daftar suatu acara
     public function registerEvent(Request $request, $eventId)
     {
@@ -106,6 +132,7 @@ class ParticipantController extends Controller
             ], 404);
         }
 
+        // Validasi status acara
         if ($event->status !== 'berlangsung') {
             return response()->json([
                 'success' => false,
@@ -114,6 +141,7 @@ class ParticipantController extends Controller
             ], 400);
         }
 
+        // Validasi peserta terdaftar
         $participant = Participant::where('event_id', $event->id)
             ->where('user_id', $request->user()->id)
             ->first();
@@ -125,6 +153,7 @@ class ParticipantController extends Controller
             ], 403);
         }
 
+        // Jika sudah presensi, tidak perlu validasi lokasi ulang
         if ($participant->is_attended) {
             return response()->json([
                 'success' => true,
@@ -135,20 +164,96 @@ class ParticipantController extends Controller
             ]);
         }
 
+        /*
+    |--------------------------------------------------------------------------
+    | Validasi lokasi khusus event on-site
+    |--------------------------------------------------------------------------
+    */
+        $participantLocation = null;
+        $distance = null;
+
+        if ($event->type === 'on-site') {
+
+            // Pastikan lokasi acara sudah dikonfigurasi
+            if (
+                $event->latitude === null ||
+                $event->longitude === null ||
+                $event->attendance_radius === null
+            ) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Lokasi presensi acara belum dikonfigurasi oleh admin.'
+                ], 422);
+            }
+
+            // Validasi koordinat peserta dari frontend
+            $location = $request->validate([
+                'latitude' => 'required|numeric|between:-90,90',
+                'longitude' => 'required|numeric|between:-180,180',
+            ]);
+
+            $participantLocation = [
+                'latitude' => (float) $location['latitude'],
+                'longitude' => (float) $location['longitude'],
+            ];
+
+            // Hitung jarak peserta ke lokasi acara
+            $distance = $this->calculateDistance(
+                (float) $event->latitude,
+                (float) $event->longitude,
+                $participantLocation['latitude'],
+                $participantLocation['longitude']
+            );
+
+            // Tolak presensi jika berada di luar radius
+            if ($distance > (float) $event->attendance_radius) {
+                return response()->json([
+                    'success' => false,
+                    'message' => sprintf(
+                        'Presensi ditolak. Anda berada %.0f meter dari lokasi acara, sedangkan radius presensi maksimal %.0f meter.',
+                        $distance,
+                        $event->attendance_radius
+                    ),
+                    'distance' => round($distance, 2),
+                    'attendance_radius' => (int) $event->attendance_radius,
+                ], 403);
+            }
+        }
+
+        /*
+    |--------------------------------------------------------------------------
+    | Buat nomor sertifikat
+    |--------------------------------------------------------------------------
+    */
         $certNumber = $event->has_certificate
             ? 'CERT/' . date('Y') . '/' . $event->id . '/' . strtoupper(Str::random(6))
             : null;
 
+        /*
+    |--------------------------------------------------------------------------
+    | Simpan presensi
+    |--------------------------------------------------------------------------
+    */
         $participant->update([
             'is_attended' => true,
             'attended_at' => now(),
-            'certificate_number' => $certNumber
+            'certificate_number' => $certNumber,
+
+            // Simpan lokasi peserta jika event on-site
+            'attendance_latitude' => $participantLocation['latitude'] ?? null,
+            'attendance_longitude' => $participantLocation['longitude'] ?? null,
+            'attendance_distance' => $distance !== null
+                ? round($distance, 2)
+                : null,
         ]);
 
         return response()->json([
             'success' => true,
             'message' => 'Presensi berhasil dicatat!',
             'event' => $event->title,
+            'distance' => $distance !== null
+                ? round($distance, 2)
+                : null,
             'data' => $participant->fresh()
         ]);
     }

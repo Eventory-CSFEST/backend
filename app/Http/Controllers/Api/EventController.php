@@ -153,6 +153,9 @@ class EventController extends Controller
 
             'has_certificate' => 'required|boolean',
             'certificate_template' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:5120',
+            'latitude' => 'required_if:type,on-site|nullable|numeric|between:-90,90',
+            'longitude' => 'required_if:type,on-site|nullable|numeric|between:-180,180',
+            'attendance_radius' => 'required_if:type,on-site|nullable|integer|min:1|max:5000',
         ]);
 
         if ($request->hasFile('thumbnail')) {
@@ -200,6 +203,9 @@ class EventController extends Controller
 
             'has_certificate' => 'sometimes|required|boolean',
             'certificate_template' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:5120',
+            'latitude' => 'required_if:type,on-site|nullable|numeric|between:-90,90',
+            'longitude' => 'required_if:type,on-site|nullable|numeric|between:-180,180',
+            'attendance_radius' => 'required_if:type,on-site|nullable|integer|min:1|max:5000',
         ]);
 
         $newStart = $validated['event_date'] ?? $event->event_date;

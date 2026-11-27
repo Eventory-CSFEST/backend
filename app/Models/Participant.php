@@ -16,6 +16,10 @@ class Participant extends Model
         'is_attended',
         'attended_at',
         'certificate_number',
+
+        'attendance_latitude',
+        'attendance_longitude',
+        'attendance_distance',
     ];
 
     protected $casts = [

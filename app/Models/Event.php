@@ -22,6 +22,9 @@ class Event extends Model
         'qr_token',
         'has_certificate',
         'certificate_template',
+        'latitude',
+        'longitude',
+        'attendance_radius',
         'created_by',
     ];
 
