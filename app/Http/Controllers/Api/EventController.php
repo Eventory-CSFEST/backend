@@ -80,6 +80,7 @@ class EventController extends Controller
             'event' => [
                 'id' => $event->id,
                 'title' => $event->title,
+                'type' => $event->type,
             ],
         ]);
     }
